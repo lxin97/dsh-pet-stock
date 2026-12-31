@@ -1,0 +1,60 @@
+{
+  "name": "dsh-pet-stock",
+  "version": "1.1.2",
+  "description": "A Windows desktop whale-girl pet launched by a DSH plugin: stays visible when DeepSeek Harness is minimized, waves on a single click without replaying during rapid clicks, shows the index level floating on double-click, and restores the DSH window on single-click while it is minimized.",
+  "license": "CC-BY-NC-SA-4.0",
+  "author": "lxin97",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lxin97/dsh-pet-stock.git"
+  },
+  "homepage": "https://github.com/lxin97/dsh-pet-stock#readme",
+  "bugs": {
+    "url": "https://github.com/lxin97/dsh-pet-stock/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "desktop-pet",
+    "whale-girl",
+    "stock-index",
+    "windows"
+  ],
+  "os": [
+    "win32"
+  ],
+  "type": "module",
+  "icon": "./icon.png",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.png",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "quote.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.png",
+    "assets/pet-png/**",
+    "native/PetStock.exe",
+    "native/PetStock.cs",
+    "scripts/build-native.ps1",
+    "README.md",
+    "NOTICE.md",
+    "LICENSE",
+    "licenses/**"
+  ],
+  "engines": {
+    "dsh": "^0.4.0-rc.2",
+    "node": ">=22"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
