@@ -67,6 +67,15 @@ namespace DshPetStock
             public int Bottom;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct NOTIFYICONIDENTIFIER
+        {
+            public int cbSize;
+            public IntPtr hWnd;
+            public uint uID;
+            public Guid guidItem;
+        }
+
         public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
         [DllImport("user32.dll")]
@@ -74,6 +83,9 @@ namespace DshPetStock
 
         [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetClassName(IntPtr hWnd, StringBuilder className, int maxCount);
 
         [DllImport("user32.dll")]
         public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
@@ -85,10 +97,22 @@ namespace DshPetStock
         public static extern bool IsIconic(IntPtr hWnd);
 
         [DllImport("user32.dll")]
-        public static extern bool ShowWindow(IntPtr hWnd, int command);
-
-        [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("shell32.dll")]
+        public static extern int Shell_NotifyIconGetRect(
+            ref NOTIFYICONIDENTIFIER identifier,
+            out RECT iconLocation);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern IntPtr SendMessageTimeout(
+            IntPtr hWnd,
+            uint message,
+            IntPtr wParam,
+            IntPtr lParam,
+            uint flags,
+            uint timeout,
+            out IntPtr result);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern int GetWindowTextLength(IntPtr hWnd);
@@ -131,8 +155,9 @@ namespace DshPetStock
         public const int VK_LBUTTON = 0x01;
         public const int SM_CXDOUBLECLK = 36;
         public const int SM_CYDOUBLECLK = 37;
-        public const int SW_SHOW = 5;
-        public const int SW_RESTORE = 9;
+        public const uint NotifyIconMessage = 0x8001;
+        public const int WM_LBUTTONDOWN = 0x0201;
+        public const uint SMTO_ABORTIFHUNG = 0x0002;
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;
         public const uint SWP_NOZORDER = 0x0004;
@@ -172,6 +197,51 @@ namespace DshPetStock
                 }
             }
             return IntPtr.Zero;
+        }
+
+        public static IntPtr FindTrayHostWindow(int pid)
+        {
+            if (pid <= 0) return IntPtr.Zero;
+            IntPtr found = IntPtr.Zero;
+            EnumWindowsProc callback = delegate(IntPtr hWnd, IntPtr lParam)
+            {
+                uint windowPid;
+                GetWindowThreadProcessId(hWnd, out windowPid);
+                if (windowPid != (uint)pid) return true;
+                StringBuilder className = new StringBuilder(64);
+                int length = GetClassName(hWnd, className, className.Capacity);
+                if (length > 0
+                    && string.Equals(
+                        className.ToString(),
+                        "Electron_NotifyIconHostWindow",
+                        StringComparison.Ordinal))
+                {
+                    found = hWnd;
+                    return false;
+                }
+                return true;
+            };
+            EnumWindows(callback, IntPtr.Zero);
+            return found;
+        }
+
+        public static int FindTrayIconId(IntPtr trayHostWindow)
+        {
+            if (trayHostWindow == IntPtr.Zero) return -1;
+            for (uint uid = 0; uid < 64; uid++)
+            {
+                NOTIFYICONIDENTIFIER identifier = new NOTIFYICONIDENTIFIER();
+                identifier.cbSize = Marshal.SizeOf(typeof(NOTIFYICONIDENTIFIER));
+                identifier.hWnd = trayHostWindow;
+                identifier.uID = uid;
+                RECT rect;
+                int hr = Shell_NotifyIconGetRect(ref identifier, out rect);
+                if (hr >= 0 && rect.Right > rect.Left && rect.Bottom > rect.Top)
+                {
+                    return (int)uid;
+                }
+            }
+            return -1;
         }
 
         private static IntPtr FindWindowForPid(int pid)
@@ -878,15 +948,77 @@ namespace DshPetStock
                 Logging.Write("single-click: DSH already visible by restore time hwnd=" + mainWindow.ToInt64());
                 return;
             }
-            bool showResult = NativeMethods.ShowWindow(
-                mainWindow,
-                iconic ? NativeMethods.SW_RESTORE : NativeMethods.SW_SHOW);
-            bool foreground = NativeMethods.SetForegroundWindow(mainWindow);
-            bool iconicAfter = NativeMethods.IsIconic(mainWindow);
-            bool visibleAfter = NativeMethods.IsWindowVisible(mainWindow);
-            Logging.Write("single-click: restore hwnd=" + mainWindow.ToInt64()
-                + " showResult=" + showResult + " foreground=" + foreground
-                + " iconicAfter=" + iconicAfter + " visibleAfter=" + visibleAfter);
+            Logging.Write("single-click: restoring DSH hwnd=" + mainWindow.ToInt64()
+                + " iconic=" + iconic + " visible=" + visible);
+            RestoreMainWindowAndActivate(mainWindow, iconic, visible, "single-click");
+        }
+
+        private void RestoreMainWindowAndActivate(IntPtr mainWindow, bool iconic, bool visible, string source)
+        {
+            // Electron's tray "click" callback is DSH's own route back to the
+            // main window. It calls window.show()/focus() in the DSH process,
+            // which wakes the renderer and preserves a maximized/full-screen
+            // window. Showing the hidden HWND from outside bypasses Electron's
+            // internal visibility state and leaves the page unresponsive.
+            IntPtr trayHost = NativeMethods.FindTrayHostWindow(mainPid);
+            int trayIconId = trayHost == IntPtr.Zero
+                ? -1
+                : NativeMethods.FindTrayIconId(trayHost);
+            if (trayHost == IntPtr.Zero || trayIconId < 0)
+            {
+                Logging.Write(source + ": DSH tray icon not found hwnd=" + mainWindow.ToInt64()
+                    + " iconic=" + iconic + " visible=" + visible
+                    + " trayHost=" + trayHost.ToInt64() + " trayIconId=" + trayIconId);
+                return;
+            }
+
+            IntPtr messageResult;
+            IntPtr sent = NativeMethods.SendMessageTimeout(
+                trayHost,
+                NativeMethods.NotifyIconMessage,
+                new IntPtr(trayIconId),
+                new IntPtr(NativeMethods.WM_LBUTTONDOWN),
+                NativeMethods.SMTO_ABORTIFHUNG,
+                2000,
+                out messageResult);
+            int sendError = Marshal.GetLastWin32Error();
+            Logging.Write(source + ": DSH tray click sent hwnd=" + mainWindow.ToInt64()
+                + " iconic=" + iconic + " visible=" + visible
+                + " trayHost=" + trayHost.ToInt64() + " trayIconId=" + trayIconId
+                + " sendResult=" + sent.ToInt64() + " lastError=" + sendError);
+            if (sent == IntPtr.Zero)
+            {
+                Logging.Write(source + ": DSH tray click failed");
+                return;
+            }
+
+            int checks = 0;
+            DispatcherTimer verifyTimer = new DispatcherTimer();
+            verifyTimer.Interval = TimeSpan.FromMilliseconds(250.0);
+            verifyTimer.Tick += delegate
+            {
+                verifyTimer.Stop();
+                checks++;
+                bool visibleAfter = NativeMethods.IsWindowVisible(mainWindow);
+                bool iconicAfter = NativeMethods.IsIconic(mainWindow);
+                if (visibleAfter && !iconicAfter)
+                {
+                    bool foreground = NativeMethods.SetForegroundWindow(mainWindow);
+                    Logging.Write(source + ": tray restore completed hwnd=" + mainWindow.ToInt64()
+                        + " visibleAfter=" + visibleAfter + " iconicAfter=" + iconicAfter
+                        + " foreground=" + foreground + " afterMs=" + (checks * 250));
+                    return;
+                }
+                if (checks >= 16)
+                {
+                    Logging.Write(source + ": tray restore timed out hwnd=" + mainWindow.ToInt64()
+                        + " visibleAfter=" + visibleAfter + " iconicAfter=" + iconicAfter
+                        + " afterMs=" + (checks * 250));
+                    return;
+                }
+                verifyTimer.Start();
+            };
+            verifyTimer.Start();
         }
 
         private void RestoreDshIfMinimized()
@@ -906,16 +1038,7 @@ namespace DshPetStock
                 Logging.Write("single-click: DSH already visible hwnd=" + mainWindow.ToInt64());
                 return;
             }
-            bool showResult = NativeMethods.ShowWindow(
-                mainWindow,
-                iconic ? NativeMethods.SW_RESTORE : NativeMethods.SW_SHOW);
-            bool foreground = NativeMethods.SetForegroundWindow(mainWindow);
-            bool iconicAfter = NativeMethods.IsIconic(mainWindow);
-            bool visibleAfter = NativeMethods.IsWindowVisible(mainWindow);
-            Logging.Write("single-click: restore hwnd=" + mainWindow.ToInt64()
-                + " iconic=" + iconic + " visible=" + visible
-                + " showResult=" + showResult + " foreground=" + foreground
-                + " iconicAfter=" + iconicAfter + " visibleAfter=" + visibleAfter);
+            RestoreMainWindowAndActivate(mainWindow, iconic, visible, "single-click");
         }
 
         private void OnPointerTick(object sender, EventArgs e)

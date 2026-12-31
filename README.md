@@ -7,8 +7,7 @@ DSH 插件显示名为 **鲸鱼娘 · 上证指数桌宠**；包名和插件 id 
 ## 安装
 
 - 在 DSH 插件市场搜索「鲸鱼娘 · 上证指数桌宠」或 `dsh-pet-stock` 一键安装。
-- 也可以从 GitHub Releases 获取 `dsh-pet-stock-1.1.2.tgz`，在 DSH 插件页按本地包/插件包安装；有 DSH CLI 时可执行：  
-  `dsh plugin --profile desktop add https://github.com/lxin97/dsh-pet-stock/releases/download/v1.1.2/dsh-pet-stock-1.1.2.tgz`
+- 也可以从 GitHub Releases 获取 `dsh-pet-stock-1.1.4.tgz`，在 DSH 插件页按本地包/插件包安装；有 DSH CLI 时可执行：`dsh plugin --profile desktop add https://github.com/lxin97/dsh-pet-stock/releases/download/v1.1.4/dsh-pet-stock-1.1.4.tgz`
 - 本地开发目录可直接在 DSH 插件页添加。
 
 目前仅支持 Windows 桌面版，且需要在 Windows 上运行 DSH。
@@ -19,7 +18,7 @@ DSH 插件显示名为 **鲸鱼娘 · 上证指数桌宠**；包名和插件 id 
 | --- | --- |
 | 平时 | 桌面上只有一只 Q 版鲸鱼娘，始终置顶；每隔 3.2–5.6 秒自然眨眼一次。没有面板、按钮、文字或浮层 |
 | 鼠标悬停 | 不显示任何文字或提示；光标不在角色区域时窗口鼠标穿透，不会阻挡下方桌面和其他窗口 |
-| **单击** | 开始播放 12 帧挥手动画（同一段动画尚未播完时不会重播；不显示数字）。若 DSH 主窗口已最小化或隐藏，则在系统双击判定间隔结束后通过 Windows 窗口接口唤回并前置 DeepSeek Harness 主窗口；DSH 可见时只挥手，不移动或唤回窗口 |
+| **单击** | 开始播放 12 帧挥手动画（同一段动画尚未播完时不会重播；不显示数字）。若 DSH 主窗口已最小化或隐藏，则在系统双击判定间隔结束后通过 DSH 桌面程序自己的系统托盘“打开”回调唤回并前置 DeepSeek Harness 主窗口，并保留原有最大化/全屏状态；DSH 可见时只挥手，不移动或唤回窗口 |
 | **双击** | 不重播挥手动画；只在头顶上方以**纯数字**显示指数点位（如 `3610.97`），向上飘并在 **1.5 秒**内渐隐移除。再次双击会替换当前数字，不会叠加多个。无可用行情时显示 `--`；DSH 最小化时双击也只显示数字，不会唤回窗口 |
 | 按住并拖动 | 移动超过 5px 后切换为图集里的“被拎起”举手帧 `jump-13`，跟随鼠标移动，并随水平位移倾斜（最多 ±9°）；松手后播放落地帧站好，不产生数字 |
 | 位置 | 默认在屏幕右下角，可拖动到任意位置；DSH 退出或插件重新启用后回到右下角（不持久化位置） |
@@ -64,7 +63,7 @@ DSH 插件显示名为 **鲸鱼娘 · 上证指数桌宠**；包名和插件 id 
 ## 技术说明
 
 - Host 半：`index.js` 启动 `native/PetStock.exe`，把帧目录、行情缓存文件、Host PID、DSH 主进程 PID 和日志路径传给桌宠；进程退出时会按退避策略自动重启；插件卸载时结束桌宠进程。`quote.js` 负责腾讯公开行情的请求、解析、2 秒缓存与并发去重，不引入第三方依赖。
-- 桌宠窗：`native/PetStock.cs` 编译为约 27KB 的 Windows WPF 可执行文件（`/target:winexe`，只依赖系统自带的 .NET Framework 4.x）。窗口为透明无边框、始终置顶、不进入任务栏、不抢焦点；通过 `user32` 接口按 PID 定位 DeepSeek Harness 主窗口，并在第一次单击时记录它是否已最小化或隐藏：之后分别在计时结束时执行 `ShowWindow(SW_RESTORE)`、`ShowWindow(SW_SHOW)` 与 `SetForegroundWindow`。窗口带 `WS_EX_TRANSPARENT` 鼠标穿透切换，只在光标位于角色矩形区域时接收鼠标事件。
+- 桌宠窗：`native/PetStock.cs` 编译为约 29KB 的 Windows WPF 可执行文件（`/target:winexe`，只依赖系统自带的 .NET Framework 4.x）。窗口为透明无边框、始终置顶、不进入任务栏、不抢焦点；通过 `user32` 接口按 PID 定位 DeepSeek Harness 主窗口，并在第一次单击时记录它是否已最小化或隐藏。一次单击的计时结束时，如果窗口仍处于隐藏/最小化状态，桌宠用 `Shell_NotifyIconGetRect` 找到 DSH 的系统托盘图标，再向 DSH 的 `Electron_NotifyIconHostWindow` 发送 Electron 的托盘点击回调消息（`WM_APP + 1`，`WM_LBUTTONDOWN`），等同于用户点击托盘图标，由 DSH 自己的 `focusPrimaryWindow()` 执行 `window.restore()/show()/focus()`。这样不会绕过 Electron 的隐藏/显示状态：页面输入保持正常，并且窗口原有的最大化/全屏状态会被保留。窗口带 `WS_EX_TRANSPARENT` 鼠标穿透切换，只在光标位于角色矩形区域时接收鼠标事件。
 - 交互节奏沿用原桌面版：待机眨眼为 85/95/65/180ms，单击立即开始播放 12 帧挥手动画，正在播放时不会因连续点击从头重启；双击只弹出数字浮层，不重播挥手动画；拖拽使用 `jump-13`，落地为 19→21→23→27→31。数字浮层由 16ms 的 DispatcherTimer 驱动上飘与淡出，1.5 秒后从画布移除；新数字会立即替换旧数字。
 - 原生桌宠源码随包提供（`native/PetStock.cs`）。维护者可在 Windows PowerShell 5.1 下运行 `scripts/build-native.ps1` 重新编译。
 
@@ -74,6 +73,7 @@ DSH 插件显示名为 **鲸鱼娘 · 上证指数桌宠**；包名和插件 id 
 - 桌宠位置不跨 DSH 进程持久化；每次启用从右下角开始。拖拽范围限制在当前虚拟桌面内。
 - 如果 DSH 主进程的主窗口无法被找到（例如由特殊包装器启动），桌宠仍会显示，但最小化时的单击唤回不会生效。
 - Windows 的前台窗口规则可能让恢复后的 DSH 窗口只显示而无法置前；正常情况下单击后主窗口会恢复并获得前台。
+- 最小化/后台唤回依赖 DSH 的系统托盘图标。如果 DSH 使用了不创建托盘图标的启动方式，或主进程没有 `Electron_NotifyIconHostWindow`，单击唤回不会生效；Windows 桌面版 DSH 默认会创建该托盘图标。
 - 桌宠可执行文件未做代码签名；部分安全软件可能要求放行。程序只存在于插件目录内，由 DSH Host 直接启动。
 - 行情来自第三方公开接口，可用性和数值准确性受上游影响；无可用行情时显示 `--`。
 - 角色素材仅适合个人、非商业使用；商用需先取得角色原作者及素材权利人的授权。
