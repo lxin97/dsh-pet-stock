@@ -1,7 +1,7 @@
 {
   "name": "dsh-pet-stock",
   "version": "1.1.4",
-  "description": "A Windows desktop whale-girl pet launched by a DSH plugin: stays visible when DeepSeek Harness is minimized, waves on a single click without replaying during rapid clicks, shows the index level floating on double-click, and restores the DSH window on single-click while it is minimized.",
+  "description": "A Windows desktop whale-girl pet for DeepSeek Harness: double-click shows the latest Shanghai Composite Index level; single-click restores a minimized or background DSH window while preserving its maximized/full-screen state.",
   "license": "CC-BY-NC-SA-4.0",
   "author": "lxin97",
   "repository": {
