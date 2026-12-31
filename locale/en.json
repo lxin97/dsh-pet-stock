@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Whale Girl · Shanghai Composite Index Pet",
-    "description": "Windows desktop whale-girl pet. Double-click to pop up the latest Shanghai Composite Index level. When DeepSeek Harness is minimized or closed to the background, single-click to bring its window back to the front while keeping its maximized/full-screen state. When DSH is already visible, single-click just waves. Drag to move; always on top. Windows desktop only."
+    "description": "Windows desktop whale-girl pet. Double-click to pop up the latest Shanghai Composite Index level. When DeepSeek Harness is minimized or closed to the background, single-click brings its window back to the front while keeping its previous maximized/full-screen state. When DSH is already visible, single-click just waves. Drag to move; always on top. Quotes are fetched from Tencent's public endpoint about every 5 seconds; no model requests are made and no local data is uploaded. Turning the plugin off closes the pet and stops the requests. Windows desktop only."
   }
 }
